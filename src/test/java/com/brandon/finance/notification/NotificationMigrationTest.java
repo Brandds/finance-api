@@ -32,7 +32,10 @@ class NotificationMigrationTest {
                     "CREATE TABLE notification (", "is_read BOOLEAN NOT NULL DEFAULT FALSE",
                     "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
                     "CHECK (type IN ('BUDGET_ALERT', 'SECURITY_ALERT'))",
-                    "CREATE INDEX idx_notification_user_created", "CREATE INDEX idx_notification_user_unread");
+                    "CREATE INDEX idx_notification_user_created", "CREATE INDEX idx_notification_user_unread",
+                    "CREATE TABLE notification_preference (", "enabled BOOLEAN NOT NULL",
+                    "PRIMARY KEY (user_id, notification_type)",
+                    "CONSTRAINT fk_notification_preference_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE");
             }
         }
     }

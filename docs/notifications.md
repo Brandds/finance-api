@@ -1,4 +1,4 @@
-# Notificações — Issue #3
+# Notificações
 
 Todas as rotas abaixo exigem `Authorization: Bearer <JWT>` e usam exclusivamente
 o usuário autenticado. O cliente não escolhe o destinatário por parâmetro.
@@ -27,6 +27,30 @@ Notificações inexistentes ou de outro usuário retornam HTTP 404 com
 `RESOURCE_NOT_FOUND`, evitando revelar a existência de dados alheios. Ausência
 de autenticação retorna HTTP 401. IDs numéricos menores que 1 retornam HTTP 400
 com `VALIDATION_ERROR`.
+
+## Preferências de notificação — Issue #20
+
+| Método | Rota | Corpo da requisição | `data` da resposta HTTP 200 |
+|---|---|---|---|
+| GET | `/api/v1/notifications/preferences` | — | `{"budgetAlertsEnabled": true}` quando não há preferência gravada |
+| PUT | `/api/v1/notifications/preferences` | `{"budgetAlertsEnabled": false}` | Preferência gravada, no mesmo formato |
+
+Use `Content-Type: application/json` no PUT e envie `budgetAlertsEnabled`
+como booleano. Campo ausente ou nulo e JSON ilegível retornam HTTP 400
+com `VALIDATION_ERROR`. Token ausente, inválido ou expirado retorna HTTP 401.
+Uma falha interna de gravação retorna HTTP 500 com `INTERNAL_ERROR`.
+A gravação é transacional e preserva a última preferência confirmada em
+caso de falha.
+
+A preferência pertence ao usuário autenticado e vale para todas as suas
+contas financeiras. Ao desativá-la, novos eventos `BUDGET_ALERT` deixam de
+gerar notificações para esse usuário. Ao reativá-la, os próximos eventos
+voltam a gerar avisos. Alertas `SECURITY_ALERT` continuam ativos. O histórico
+da caixa de entrada e o estado de leitura são preservados.
+
+O changeset `011-create-notification-preference` guarda a preferência por
+usuário e tipo de notificação. Contas existentes recebem o valor padrão sem
+necessidade de preenchimento prévio.
 
 ## Publicação de eventos internos
 

@@ -31,6 +31,7 @@ import com.brandon.finance.notification.entity.Notification;
 import com.brandon.finance.notification.enums.NotificationType;
 import com.brandon.finance.notification.event.NotificationRequestedEvent;
 import com.brandon.finance.notification.mapper.NotificationMapper;
+import com.brandon.finance.notification.repository.NotificationPreferenceRepository;
 import com.brandon.finance.notification.repository.NotificationRepository;
 import com.brandon.finance.shared.base.enums.ErrorCode;
 import com.brandon.finance.shared.base.excepetion.BusinessException;
@@ -41,6 +42,7 @@ import com.brandon.finance.user.repository.UserRepository;
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
     @Mock NotificationRepository repository;
+    @Mock NotificationPreferenceRepository preferences;
     @Mock AuthenticatedUserService authenticatedUserService;
     @Mock UserRepository userRepository;
     @Spy NotificationMapper mapper = new NotificationMapper();
@@ -132,6 +134,16 @@ class NotificationServiceTest {
         assertThat(saved.getValue().isRead()).isFalse();
         assertThat(saved.getValue().getReadAt()).isNull();
         verifyNoInteractions(authenticatedUserService);
+    }
+
+    @Test
+    void suppressesNewBudgetAlertsWhenTheRecipientDisablesThem() {
+        when(userRepository.findById(42L)).thenReturn(Optional.of(new User(42L)));
+        when(preferences.findEnabled(42L, NotificationType.BUDGET_ALERT)).thenReturn(Optional.of(false));
+
+        service.create(new NotificationRequestedEvent(42L, NotificationType.BUDGET_ALERT, "Alerta", "Mensagem"));
+
+        verifyNoInteractions(repository, authenticatedUserService);
     }
 
     @Test
