@@ -3,12 +3,14 @@ package com.brandon.finance.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,7 +26,9 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -38,6 +42,7 @@ import com.brandon.finance.notification.controller.NotificationController;
 import com.brandon.finance.notification.entity.Notification;
 import com.brandon.finance.notification.enums.NotificationType;
 import com.brandon.finance.notification.mapper.NotificationMapper;
+import com.brandon.finance.notification.repository.NotificationPreferenceRepository;
 import com.brandon.finance.notification.repository.NotificationRepository;
 import com.brandon.finance.notification.service.NotificationService;
 import com.brandon.finance.shared.base.excepetion.CustomAccessDeniedHandler;
@@ -53,6 +58,7 @@ import com.brandon.finance.user.repository.UserRepository;
 class NotificationWebTest {
     @Autowired MockMvc mvc;
     @MockitoBean NotificationRepository repository;
+    @MockitoBean NotificationPreferenceRepository preferences;
     @MockitoBean UserRepository userRepository;
     @MockitoBean JwtService jwtService;
 
@@ -62,7 +68,49 @@ class NotificationWebTest {
         mvc.perform(get("/api/v1/notifications/unread-count")).andExpect(status().isUnauthorized());
         mvc.perform(patch("/api/v1/notifications/7/read")).andExpect(status().isUnauthorized());
         mvc.perform(patch("/api/v1/notifications/read-all")).andExpect(status().isUnauthorized());
-        verifyNoInteractions(repository);
+        mvc.perform(get("/api/v1/notifications/preferences")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/v1/notifications/preferences").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"budgetAlertsEnabled\": false}"))
+            .andExpect(status().isUnauthorized());
+        verifyNoInteractions(repository, preferences);
+    }
+
+    @Test
+    void preferenceEndpointsUseJwtUserAndReturnEnabledByDefault() throws Exception {
+        authenticate();
+        mvc.perform(get("/api/v1/notifications/preferences")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer valid-token").param("userId", "43"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.budgetAlertsEnabled").value(true));
+        verify(preferences).findEnabled(42L, NotificationType.BUDGET_ALERT);
+
+        mvc.perform(put("/api/v1/notifications/preferences")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer valid-token").param("userId", "43")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"budgetAlertsEnabled\": false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.budgetAlertsEnabled").value(false));
+        verify(preferences).save(42L, NotificationType.BUDGET_ALERT, false);
+    }
+
+    @Test
+    void rejectsMissingBudgetAlertPreference() throws Exception {
+        authenticate();
+        mvc.perform(put("/api/v1/notifications/preferences")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer valid-token")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(preferences);
+    }
+
+    @Test
+    void writeFailureReturnsServerErrorWithoutConfirmingChange() throws Exception {
+        authenticate();
+        doThrow(new DataAccessResourceFailureException("Falha de teste"))
+            .when(preferences).save(42L, NotificationType.BUDGET_ALERT, false);
+        mvc.perform(put("/api/v1/notifications/preferences")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer valid-token")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"budgetAlertsEnabled\": false}"))
+            .andExpect(status().isInternalServerError());
     }
 
     @Test
@@ -141,7 +189,11 @@ class NotificationWebTest {
 
         mvc.perform(patch("/api/v1/notifications/0/read").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
-        verifyNoInteractions(repository);
+        mvc.perform(get("/api/v1/notifications/preferences")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/v1/notifications/preferences").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"budgetAlertsEnabled\": false}"))
+            .andExpect(status().isUnauthorized());
+        verifyNoInteractions(repository, preferences);
     }
 
     @Test

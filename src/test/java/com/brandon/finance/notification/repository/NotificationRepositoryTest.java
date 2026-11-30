@@ -21,8 +21,10 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.jdbc.Sql;
 
 import com.brandon.finance.authentication.service.AuthenticatedUserService;
+import com.brandon.finance.notification.dto.NotificationPreferencesDTO;
 import com.brandon.finance.notification.entity.Notification;
 import com.brandon.finance.notification.enums.NotificationType;
 import com.brandon.finance.notification.event.NotificationEventListener;
@@ -46,7 +48,9 @@ import com.brandon.finance.user.repository.UserRepository;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = NotificationRepositoryTest.JpaConfig.class)
-@Import({NotificationService.class, NotificationMapper.class, NotificationEventListener.class})
+@Import({NotificationService.class, NotificationMapper.class, NotificationEventListener.class,
+    NotificationPreferenceRepository.class})
+@Sql("/db/scripts/notification/create/create_table_notification_preference.sql")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NotificationRepositoryTest {
     @Configuration
@@ -109,6 +113,43 @@ class NotificationRepositoryTest {
         assertThatThrownBy(() -> service.markAsRead(othersNotification.getId()))
             .isInstanceOf(ResourceNotFoundException.class);
         assertThat(entityManager.find(Notification.class, othersNotification.getId()).isRead()).isFalse();
+    }
+
+    @Test
+    void preferencePersistsPerUserAndOnlySuppressesNewBudgetAlerts() {
+        var previous = notification(owner);
+        entityManager.flush();
+        var readAt = service.markAsRead(previous.getId()).readAt();
+        assertThat(service.getPreferences().budgetAlertsEnabled()).isTrue();
+
+        service.updatePreferences(new NotificationPreferencesDTO(false));
+        assertThat(service.getPreferences().budgetAlertsEnabled()).isFalse();
+
+        when(authenticatedUserService.getUserId()).thenReturn(other.getId());
+        assertThat(service.getPreferences().budgetAlertsEnabled()).isTrue();
+        publisher.publishEvent(new NotificationRequestedEvent(other.getId(), NotificationType.BUDGET_ALERT,
+            "Alerta", "Mensagem"));
+        assertThat(service.countUnread()).isEqualTo(1);
+
+        when(authenticatedUserService.getUserId()).thenReturn(owner.getId());
+        for (var type : NotificationType.values()) {
+            publisher.publishEvent(new NotificationRequestedEvent(owner.getId(), type, "Alerta", "Mensagem"));
+        }
+        var page = service.getByUser(PageRequest.of(0, 20));
+        assertThat(page.getContent()).extracting(dto -> dto.type())
+            .containsExactlyInAnyOrder(NotificationType.BUDGET_ALERT, NotificationType.SECURITY_ALERT);
+        assertThat(page.getContent()).filteredOn(dto -> dto.id().equals(previous.getId()))
+            .singleElement().satisfies(dto -> {
+                assertThat(dto.read()).isTrue();
+                assertThat(dto.readAt()).isEqualTo(readAt);
+            });
+        assertThat(service.countUnread()).isEqualTo(1);
+
+        service.updatePreferences(new NotificationPreferencesDTO(true));
+        assertThat(service.getPreferences().budgetAlertsEnabled()).isTrue();
+        publisher.publishEvent(new NotificationRequestedEvent(owner.getId(), NotificationType.BUDGET_ALERT,
+            "Alerta", "Mensagem"));
+        assertThat(service.countUnread()).isEqualTo(2);
     }
 
     @Test

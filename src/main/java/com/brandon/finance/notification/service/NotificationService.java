@@ -9,8 +9,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.brandon.finance.authentication.service.AuthenticatedUserService;
 import com.brandon.finance.notification.dto.NotificationDTO;
+import com.brandon.finance.notification.dto.NotificationPreferencesDTO;
+import com.brandon.finance.notification.enums.NotificationType;
 import com.brandon.finance.notification.event.NotificationRequestedEvent;
 import com.brandon.finance.notification.mapper.NotificationMapper;
+import com.brandon.finance.notification.repository.NotificationPreferenceRepository;
 import com.brandon.finance.notification.repository.NotificationRepository;
 import com.brandon.finance.shared.base.enums.ErrorCode;
 import com.brandon.finance.shared.base.excepetion.BusinessException;
@@ -26,6 +29,23 @@ public class NotificationService {
     private final NotificationMapper notificationMapper;
     private final AuthenticatedUserService authenticatedUserService;
     private final UserRepository userRepository;
+    private final NotificationPreferenceRepository preferenceRepository;
+
+    @Transactional(readOnly = true)
+    public NotificationPreferencesDTO getPreferences() {
+        return new NotificationPreferencesDTO(budgetAlertsEnabled(authenticatedUserService.getUserId()));
+    }
+
+    @Transactional
+    public NotificationPreferencesDTO updatePreferences(NotificationPreferencesDTO preferences) {
+        preferenceRepository.save(authenticatedUserService.getUserId(), NotificationType.BUDGET_ALERT,
+            preferences.budgetAlertsEnabled());
+        return preferences;
+    }
+
+    private boolean budgetAlertsEnabled(Long userId) {
+        return preferenceRepository.findEnabled(userId, NotificationType.BUDGET_ALERT).orElse(true);
+    }
 
     @Transactional(readOnly = true)
     public Page<NotificationDTO> getByUser(Pageable pageable) {
@@ -67,6 +87,9 @@ public class NotificationService {
         }
         var user = userRepository.findById(event.userId())
             .orElseThrow(() -> new ResourceNotFoundException("Usuário da notificação não encontrado"));
+        if (event.type() == NotificationType.BUDGET_ALERT && !budgetAlertsEnabled(event.userId())) {
+            return;
+        }
         notificationRepository.save(notificationMapper.toEntity(event, user));
     }
 }
