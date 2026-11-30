@@ -69,8 +69,8 @@ class EmailVerificationTransactionTest {
     void createPendingUserAndToken() {
         transaction = new TransactionTemplate(transactionManager);
         transaction.executeWithoutResult(status -> {
-            tokenRepository.deleteAll();
-            userRepository.deleteAll();
+            tokenRepository.deleteAllInBatch();
+            userRepository.deleteAllInBatch();
             var user = userRepository.save(new User("Owner", "owner@example.test", "hash", Role.USER, "52998224725"));
             var token = new EmailVerificationToken();
             token.setToken("verification-token");

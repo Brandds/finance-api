@@ -1,0 +1,50 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: finance_test
+          POSTGRES_USER: finance_test
+          POSTGRES_PASSWORD: finance_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U finance_test -d finance_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: jdbc:postgresql://localhost:5432/finance_contracts_test
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/finance_test
+      SPRING_DATASOURCE_USERNAME: finance_test
+      SPRING_DATASOURCE_PASSWORD: finance_test
+      APP_API_URL: http://localhost:8082
+      MAIL_HOST: localhost
+      MAIL_PORT: 2525
+      MAIL_USERNAME: finance_test
+      MAIL_PASSWORD: finance_test
+      JWT_SECRET: dGVzdC1vbmx5LWtleS1mb3ItZmluYW5jZS1hcGktY2khISE=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Create isolated repository test database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U finance_test -d finance_test \
+            -c "CREATE ROLE contracts_test LOGIN PASSWORD 'test-only-password'" \
+            -c "CREATE DATABASE finance_contracts_test OWNER contracts_test"
+      - run: ./mvnw --batch-mode test
